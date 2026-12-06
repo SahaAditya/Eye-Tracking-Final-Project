@@ -1,0 +1,11 @@
+# Recordings and anything derived from them: never upload (names, gaze data)
+data/
+export/
+results/
+plots/
+# Fake demo output (regenerate with make_test_data.py)
+demo/
+# Local files
+.idea/
+__pycache__/
+*.pyc
