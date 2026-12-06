@@ -68,6 +68,9 @@ def load_recording(path):
     out["valid"] = _to_bool(df[C.VALID_COL]) & out["x"].notna() & out["y"].notna()
     if C.STIMULUS_COL:
         out["stimulus"] = df[C.STIMULUS_COL]
+    scroll_col = getattr(C, "SCROLL_COL", None)
+    if scroll_col and scroll_col in df.columns:
+        out["scroll"] = pd.to_numeric(df[scroll_col], errors="coerce").fillna(0)
 
     coord = C.COORD_UNIT
     if coord == "auto":
@@ -143,9 +146,13 @@ def trial_windows(trials, participant, rec, info):
 # Cleaning
 # =====================================================================
 def clean(samples):
-    """Keep valid samples that fall on the screen."""
+    """Keep valid samples that fall on the screen.
+    For a scrolling page the on-screen check uses screen coordinates, then y is
+    converted to page coordinates (y + scroll) so fixations land on the page content."""
     on_screen = samples["x"].between(0, C.SCREEN_W_PX) & samples["y"].between(0, C.SCREEN_H_PX)
     samples = samples.assign(on_screen=on_screen & samples["valid"])
+    if "scroll" in samples:
+        samples = samples.assign(screen_y=samples["y"], y=samples["y"] + samples["scroll"])
     return samples[samples["on_screen"]].copy(), samples
 
 
@@ -260,8 +267,24 @@ def trial_measures(fix, trial_duration_ms):
             "scanpath_length_deg": amp.sum()}
 
 
-def aoi_measures(fix, aois, trial_duration_ms):
-    """Per-AOI measures for one trial."""
+def aoi_visibility(samples_all, aois, trial_start):
+    """For a scrolling page: when each AOI first came on screen (ms from trial start)
+    and how long it was on screen in total. Uses the scroll value of every sample."""
+    if "scroll" not in samples_all or samples_all.empty:
+        return None
+    t = samples_all["t"].to_numpy()
+    sc = samples_all["scroll"].to_numpy()
+    dt = np.diff(t, append=t[-1] + (np.median(np.diff(t)) if len(t) > 1 else 0))
+    out = {}
+    for a in aois:
+        vis = (sc < a["y"] + a["h"]) & (sc + C.SCREEN_H_PX > a["y"])
+        out[a["name"]] = (t[vis][0] - trial_start if vis.any() else np.nan, dt[vis].sum())
+    return out
+
+
+def aoi_measures(fix, aois, trial_duration_ms, visibility=None):
+    """Per-AOI measures for one trial. With visibility (scrolling page) it adds:
+    visible_ms, time_to_first_fix_after_visible_ms and dwell_share_of_visible."""
     rows = []
     total = fix["duration_ms"].sum()
     # a visit = an unbroken run of fixations in the same AOI
@@ -278,6 +301,13 @@ def aoi_measures(fix, aois, trial_duration_ms):
                      "time_to_first_fix_ms": in_aoi["start_ms"].iloc[0] if hit else np.nan,
                      "first_fix_duration_ms": in_aoi["duration_ms"].iloc[0] if hit else np.nan,
                      "mean_fix_duration_ms": in_aoi["duration_ms"].mean() if hit else np.nan})
+        if visibility is not None:
+            first_vis, vis_ms = visibility.get(a, (np.nan, 0.0))
+            r = rows[-1]
+            r["visible_ms"] = vis_ms
+            r["time_to_first_fix_after_visible_ms"] = (r["time_to_first_fix_ms"] - first_vis
+                                                       if hit else np.nan)
+            r["dwell_share_of_visible"] = r["dwell_time_ms"] / vis_ms if vis_ms > 0 else np.nan
     return pd.DataFrame(rows)
 
 
@@ -302,15 +332,38 @@ def participant_summary(p):
 _img_cache = {}
 
 
-def _background(ax, stimulus):
-    """Draw the stimulus full screen. extent puts (0,0) at the top left, so y is inverted."""
+def _load_img(stimulus):
     path = os.path.join(C.STIMULI_DIR, str(stimulus))
-    if os.path.exists(path):
-        if path not in _img_cache:
-            _img_cache[path] = plt.imread(path)
-        ax.imshow(_img_cache[path], extent=[0, C.SCREEN_W_PX, C.SCREEN_H_PX, 0])
-    ax.set_xlim(0, C.SCREEN_W_PX)
-    ax.set_ylim(C.SCREEN_H_PX, 0)   # inverted y-axis: 0 at the top like the gaze data
+    if not os.path.exists(path):
+        return None
+    if path not in _img_cache:
+        _img_cache[path] = plt.imread(path)
+    return _img_cache[path]
+
+
+def stim_size(stimulus):
+    """(width, height) of the stimulus in px: the screen, or the whole page if it scrolls."""
+    img = _load_img(stimulus)
+    if img is None:
+        return C.SCREEN_W_PX, C.SCREEN_H_PX
+    return img.shape[1], img.shape[0]
+
+
+def _figsize(stimulus, width=10):
+    w, h = stim_size(stimulus)
+    if h / w <= 1.2:
+        return (width, 6)
+    return (7, min(7 * h / w, 60))      # tall scrolling page
+
+
+def _background(ax, stimulus):
+    """Draw the stimulus. extent puts (0,0) at the top left, so y is inverted."""
+    w, h = stim_size(stimulus)
+    img = _load_img(stimulus)
+    if img is not None:
+        ax.imshow(img, extent=[0, w, h, 0])
+    ax.set_xlim(0, w)
+    ax.set_ylim(h, 0)   # inverted y-axis: 0 at the top like the gaze data
     ax.set_aspect("equal")
     ax.set_xlabel("x (px)")
     ax.set_ylabel("y (px)")
@@ -331,14 +384,18 @@ def _draw_aois(ax, aois):
 
 def plot_raw(samples_all, fix, trial_start, stimulus, title, path):
     """Left: raw gaze over the stimulus. Right: x and y over time with fixations shaded."""
-    fig, (a1, a2) = plt.subplots(1, 2, figsize=(15, 5), gridspec_kw={"width_ratios": [1.5, 1]})
+    fw, fh = _figsize(stimulus)
+    tall = fh > 6
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=((fw + 6, fh) if tall else (15, 5)),
+                                 gridspec_kw={"width_ratios": [fw, 6] if tall else [1.5, 1]})
     _background(a1, stimulus)
+    sw, sh = stim_size(stimulus)
     ok = samples_all[samples_all["on_screen"]]
     off = samples_all[samples_all["valid"] & ~samples_all["on_screen"]]
     a1.plot(ok["x"], ok["y"], "-", color="red", lw=0.4, alpha=0.5)
     a1.scatter(ok["x"], ok["y"], s=4, color="red", label=f"valid on screen ({len(ok)})")
     if len(off):
-        a1.scatter(off["x"].clip(0, C.SCREEN_W_PX), off["y"].clip(0, C.SCREEN_H_PX), s=12,
+        a1.scatter(off["x"].clip(0, sw), off["y"].clip(0, sh), s=12,
                    marker="x", color="orange", label=f"off screen ({len(off)})")
     a1.legend(loc="lower right", fontsize=8)
     a1.set_title(title)
@@ -347,7 +404,9 @@ def plot_raw(samples_all, fix, trial_start, stimulus, title, path):
     xs = samples_all["x"].where(samples_all["valid"])
     ys = samples_all["y"].where(samples_all["valid"])
     a2.plot(t, xs, ".-", ms=2, lw=0.6, label="x")
-    a2.plot(t, ys, ".-", ms=2, lw=0.6, label="y")
+    a2.plot(t, ys, ".-", ms=2, lw=0.6, label="y (page)" if "scroll" in samples_all else "y")
+    if "scroll" in samples_all:
+        a2.plot(t, samples_all["scroll"], "-", color="grey", lw=1, label="scroll position")
     for _, f in fix.iterrows():
         a2.axvspan(f["start_ms"] / 1000, f["end_ms"] / 1000, color="green", alpha=0.15, lw=0)
     inv = samples_all[~samples_all["valid"]]
@@ -363,7 +422,7 @@ def plot_raw(samples_all, fix, trial_start, stimulus, title, path):
 
 
 def plot_scanpath(fix, stimulus, aois, title, path):
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=_figsize(stimulus))
     _background(ax, stimulus)
     _draw_aois(ax, aois)
     if len(fix):
@@ -381,18 +440,19 @@ def plot_scanpath(fix, stimulus, aois, title, path):
 
 def plot_heatmap(fix_all, stimulus, aois, title, path):
     """Duration-weighted fixation heatmap over all included participants."""
-    grid = np.zeros((C.SCREEN_H_PX // 4, C.SCREEN_W_PX // 4))
+    sw, sh = stim_size(stimulus)
+    grid = np.zeros((sh // 4, sw // 4))
     for _, f in fix_all.iterrows():
         gx, gy = int(f["x"] // 4), int(f["y"] // 4)
         if 0 <= gx < grid.shape[1] and 0 <= gy < grid.shape[0]:
             grid[gy, gx] += f["duration_ms"]
     grid = gaussian_filter(grid, sigma=C.HEATMAP_SIGMA_DEG * px_per_degree() / 4)
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=_figsize(stimulus))
     _background(ax, stimulus)
     if grid.max() > 0:
         grid = grid / grid.max()
         masked = np.ma.masked_less(grid, 0.05)
-        im = ax.imshow(masked, extent=[0, C.SCREEN_W_PX, C.SCREEN_H_PX, 0], cmap="jet",
+        im = ax.imshow(masked, extent=[0, sw, sh, 0], cmap="jet",
                        alpha=0.55, vmin=0, vmax=1)
         fig.colorbar(im, ax=ax, fraction=0.03, label="relative fixation time")
     _draw_aois(ax, aois)
@@ -426,12 +486,14 @@ def plot_condition_bars(per_participant, measures, path, ylabel_map=None):
 def plot_aoi_bars(aoi_pp, value, path, title, group="stimulus"):
     """Per stimulus (or condition): mean over participants per AOI, error bars = SD."""
     stims = sorted(aoi_pp[group].unique())
-    fig, axes = plt.subplots(1, len(stims), figsize=(4 * len(stims), 4), squeeze=False)
+    n_aoi = aoi_pp["aoi"].nunique()
+    fig, axes = plt.subplots(1, len(stims), figsize=(max(4, 0.6 * n_aoi) * len(stims), 4.5), squeeze=False)
     for ax, s in zip(axes[0], stims):
         d = aoi_pp[aoi_pp[group] == s].groupby("aoi", sort=False)[value].agg(["mean", "std"])
         ax.bar(d.index, d["mean"], yerr=d["std"], capsize=4, color="#fdae6b", ec="black")
         ax.set_title(str(s), fontsize=9)
-        ax.tick_params(axis="x", rotation=30)
+        ax.tick_params(axis="x", rotation=45)
+        plt.setp(ax.get_xticklabels(), ha="right")
     axes[0][0].set_ylabel(value)
     fig.suptitle(title)
     fig.tight_layout()

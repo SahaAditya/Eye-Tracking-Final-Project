@@ -26,7 +26,9 @@ MEASURE_LABELS = {
     "scanpath_length_deg": "Scanpath length (deg)",
 }
 AOI_MEASURES = ["fixated", "n_fixations", "n_visits", "dwell_time_ms", "dwell_share",
-                "time_to_first_fix_ms", "first_fix_duration_ms", "mean_fix_duration_ms"]
+                "time_to_first_fix_ms", "first_fix_duration_ms", "mean_fix_duration_ms",
+                # only for a scrolling page:
+                "visible_ms", "time_to_first_fix_after_visible_ms", "dwell_share_of_visible"]
 
 
 def key_name(aoi, measure):
@@ -162,7 +164,8 @@ def main():
                 extra["bought"] = {"yes": 1, "no": 0}.get(str(t["answer"]), np.nan)
             trial_rows.append({**key, "duration_ms": dur, **extra, **et.trial_measures(fix, dur)})
             if aois:
-                am = et.aoi_measures(fix, aois, dur)
+                vis = et.aoi_visibility(seg_all, aois, t["start_ms"])
+                am = et.aoi_measures(fix, aois, dur, vis)
                 for _, r in am.iterrows():
                     aoi_rows.append({**key, **r.to_dict()})
 
@@ -194,9 +197,10 @@ def main():
     summary.to_csv(f"{R}/summary_by_condition.csv")
 
     if not aoi_df.empty:
-        aoi_pp = aoi_df.groupby(["participant", "condition", "aoi"])[AOI_MEASURES].mean().reset_index()
+        aoi_m = [m for m in AOI_MEASURES if m in aoi_df]
+        aoi_pp = aoi_df.groupby(["participant", "condition", "aoi"], sort=False)[aoi_m].mean().reset_index()
         aoi_pp.round(3).to_csv(f"{R}/aoi_per_participant.csv", index=False)
-        aoi_summary = aoi_pp.groupby(["condition", "aoi"])[AOI_MEASURES].agg(["mean", "std"]).round(2)
+        aoi_summary = aoi_pp.groupby(["condition", "aoi"], sort=False)[aoi_m].agg(["mean", "std"]).round(2)
         aoi_summary.to_csv(f"{R}/summary_aoi.csv")
 
     paired_tests(pp, measures, f"{R}/paired_tests.csv")
@@ -229,6 +233,14 @@ def main():
                              "Share of fixation time per AOI (mean, SD over participants)", group="condition")
             et.plot_aoi_bars(aoi_pp, "time_to_first_fix_ms", f"{C.PLOTS_DIR}/aoi_time_to_first_fix.png",
                              "Time to first fixation per AOI (ms)", group="condition")
+            et.plot_aoi_bars(aoi_pp, "fixated", f"{C.PLOTS_DIR}/aoi_fixated.png",
+                             "Share of people who fixated each AOI", group="condition")
+            if "dwell_share_of_visible" in aoi_pp:
+                et.plot_aoi_bars(aoi_pp, "dwell_share_of_visible", f"{C.PLOTS_DIR}/aoi_dwell_share_of_visible.png",
+                                 "Share of its on-screen time that each AOI was looked at", group="condition")
+                et.plot_aoi_bars(aoi_pp, "time_to_first_fix_after_visible_ms",
+                                 f"{C.PLOTS_DIR}/aoi_time_to_first_fix_after_visible.png",
+                                 "Time from AOI coming on screen to first fixation (ms)", group="condition")
         if not fix_df.empty:
             # one heatmap per condition over all products (the layout is the same on every page)
             for cond, g in fix_incl.groupby("condition"):

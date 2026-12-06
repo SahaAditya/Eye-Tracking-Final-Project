@@ -1,107 +1,113 @@
-# Eye-tracking final project: analysis code
+# Eye-tracking final project
+
+Five people each view one long, detailed phone product page while it scrolls from
+top to bottom at a fixed speed. A Tobii Eye Tracker 5 records where they look.
+
+**Research question:** How do people spread their attention over a long, detailed
+product page? Which parts get looked at (prices, offers, product image, FAQ, small
+print) and how quickly after they come on screen?
+
+- Stimulus: `stimuli/product_page.png`. It is an original, fictional "Sample Store" page laid out like a typical online phone shop: partner offers, title, product image and highlights, colour, storage and prices, trade-in, payment, protection plan, delivery, Add to Bag, model comparison, FAQ, small print and footer.
+- Everyone sees the same page. It stays at the top for 4 s, scrolls down at 180 px/s, then stays at the bottom for 3 s (about 43 s in total).
+- AOIs: one per page section (16), stored in `aois.json`.
 
 ## Install
 
-    pip install -r requirements.txt
+    python -m pip install -r requirements.txt
 
-## Study
-**Research question:** Does a scarcity message ("Only 2 left in stock") on a product page change how people look at the price and how fast they decide to buy?
+(On Python 3.14 use `pygame-ce`, as listed. It is imported as `pygame`.)
 
-- 8 products, each in two versions that differ only in the badge text: scarcity ("Only 2 left in stock") or neutral ("In stock, ready to ship"). The badges have the same size, colour and position.
-- Counterbalanced: list A has products 1-4 with scarcity and 5-8 neutral, list B the reverse. Give P01 and P03 list A, P02 and P04 list B. Nobody sees the same product twice.
-- Task: "Would you buy this product?" Y or N, max 15 s per page. One practice page first (not analysed).
-- AOIs: image, title, price, badge, button.
+Tobii Experience must be installed and the Eye Tracker 5 plugged in. The recorder reads
+the gaze through Tobii's own Stream Engine library, so Hengam is not needed.
 
-## 1. Make the stimuli and test the pipeline
-
-    python make_stimuli.py          # stimuli/, aois.json, lists.csv
-    python make_test_data.py        # fake recordings in demo/
-    python run_analysis.py --demo
-
-Open `demo/plots/` to see what you will get. The fake numbers mean nothing. Delete `demo/` once you have real data.
-
-To use real product photos instead of the drawings, put square photos in `product_photos/` named p01.jpg ... p08.jpg and practice.jpg, then run `make_stimuli.py` again.
-
-## 2. Settings
+## 1. Settings and page
 
 Edit `config.py`:
-- screen resolution, screen width in cm and viewing distance. The stimuli are made at the resolution in config, so set it before running `make_stimuli.py`.
-- the column names in your Hengam recording (open one CSV and check the header)
-- `IDT_DISPERSION_DEG`: set it a bit above the accuracy you measured with the Lab 2 test
+- `SCREEN_W_PX` and `SCREEN_H_PX`: the resolution of the screen with the tracker (currently 2256 x 1504). `SCREEN_W_CM`: measure the visible width with a ruler. `VIEW_DISTANCE_CM`: about 60.
+- `SCROLL_SPEED_PX_S`, `HOLD_TOP_S`, `HOLD_BOTTOM_S`: the scrolling.
+- `TOBII_CALIBRATE_ARGS`: `-G` runs a fresh guest calibration for each person.
 
-Write `data/participants.csv` (no names):
+Then build the page and its AOIs. Run this again whenever you change the resolution:
 
-```
-id,gender,age,glasses
-P01,female,24,none
-```
+    python make_page.py
+
+## 2. Test without the tracker (optional)
+
+    python make_test_data.py          # fake recordings for 5 people in demo/
+    python run_analysis.py --demo     # results in demo/results, figures in demo/plots
+    python record_session.py --mouse  # try the recorder, with the mouse as "gaze"
 
 ## 3. Record
 
-1. Seat the participant about 60 cm from the screen and calibrate.
-2. Start the Hengam recording.
-3. Run `python show_stimuli.py P01 --list A` (P02 with `--list B`, and so on).
-4. Stop the recording and save it as `data/P01.csv`.
+    python record_session.py
 
-`show_stimuli.py` writes `data/trials_P01.csv` with the exact on-screen time of each page, the answer and the decision time.
+For each person:
+1. **Name.** Type the name of the person being tracked, then age, gender and glasses (Enter skips).
+2. **Calibrate.** Press SPACE and the Tobii calibration opens. Follow the dots. S skips it.
+3. **Accuracy check.** Look at 5 dots. The screen shows the accuracy in degrees and a live red gaze dot. SPACE continues, C calibrates again, V checks again. Aim for an accuracy below `IDT_DISPERSION_DEG` (1.5°).
+4. **Page.** Press SPACE. A fixation cross appears for 1 s, then the page scrolls by itself. ESC stops the run without saving.
+5. **Saved.** Press **N** for the next person, **E** to export everything to one CSV and quit, or Q to quit without exporting.
 
-**Check the clocks in the pilot.** The trial times only line up with the gaze data if the Hengam timestamps are also Unix time. If `run_analysis.py` says "no samples in its time window":
-- if the recording timestamps start near 0, set `TRIAL_TIMES_RELATIVE = True` and write trial times relative to the recording start, or
-- shift them with `TRIAL_TIME_OFFSET_MS`.
+Files written:
 
-## 4. Pilot
+| file | content |
+|---|---|
+| `data/P01.csv` ... | gaze: `timestamp` (Unix ms), `x`, `y` (screen px), `valid`, `scroll_y` |
+| `data/trials_P01.csv` | when the page was on screen, scroll speed, page height |
+| `data/participants.csv` | id, name, age, gender, glasses, date, accuracy, precision, % valid, sampling rate |
+| `export/eye_tracking_export_<date>.csv` | everyone in one file, plus `page_x`, `page_y` (gaze on the page) and the AOI looked at |
 
-    python run_analysis.py P01
+You can quit and restart between people. IDs continue from the last one in `data/`.
 
-Look at `plots/raw/`: gaze should land on the image content, not shifted or spread out. Check `results/data_quality.csv` and `results/recordings.csv` (sampling rate, % valid). Adjust AOI size and the I-DT settings if needed.
+Tips: sit about 60 cm away and keep the head still. Turn off the Tobii gaze overlay or bubble so it is not visible during the recording. Close other apps that use the tracker.
 
-## 5. Full analysis
+## 4. Analysis
 
-    python run_analysis.py
+    python run_analysis.py            # everyone
+    python run_analysis.py P01        # one person (check after the first recording)
 
-### What it does
-1. Loads each recording, converts time to ms and coordinates to pixels.
-2. Cuts it into trials with the trials file.
-3. Cleans: drops invalid samples and samples outside the screen. A trial with less than `MIN_VALID_SHARE` usable samples is excluded and listed.
-4. Detects fixations with I-DT (Salvucci & Goldberg, 2000): dispersion `IDT_DISPERSION_DEG`, minimum duration `IDT_MIN_DURATION_MS`, never across gaps longer than `MAX_GAP_MS`.
-5. Assigns each fixation to an AOI (AOIs grown by `AOI_MARGIN_DEG` for tracker inaccuracy).
-6. Computes measures, averages trials within each participant, then gives mean and SD across participants.
+Because the page scrolls, gaze on the screen is mapped to the page: `page_y = y + scroll_y`.
+Fixations (I-DT) are detected in page coordinates, so a fixation on text that moves up the screen stays one fixation.
 
 ### Outputs
 
 `results/`
+
 | file | content |
 |---|---|
-| participants_summary.txt | N, gender, mean age (SD, range), glasses: ready for the Method section |
-| recordings.csv | sampling rate and % valid per recording |
-| data_quality.csv | per trial: valid, off-screen and usable share, excluded yes/no |
-| fixations.csv | every fixation: start, duration, x, y, AOI |
-| trial_measures.csv | per trial: number of fixations, fixation rate, mean fixation duration, saccade amplitude, scanpath length |
-| aoi_measures.csv | per trial and AOI: fixated, fixations, visits, dwell time and share, time to first fixation, first fixation duration |
-| summary_by_condition.csv / summary_aoi.csv | mean and SD across participants |
-| paired_tests.csv | paired t-test, Wilcoxon, Cohen's dz for the general measures |
-| **key_measures_summary.csv** | the measures for the research question, mean and SD per condition |
-| **key_measures_tests.csv** | scarcity vs neutral: paired t-test, Wilcoxon, Cohen's dz |
+| participants_summary.txt | N, gender, age, glasses, for the Method section |
+| recordings.csv | sampling rate and % valid per person |
+| data_quality.csv | valid, off-screen and usable share; excluded yes/no |
+| fixations.csv | every fixation: time, duration, page x/y, AOI |
+| trial_measures.csv | number of fixations, fixation rate, mean fixation duration, saccade amplitude, scanpath length |
+| aoi_measures.csv | per person and AOI: fixated, fixations, visits, dwell time and share, time to first fixation, plus the scrolling measures below |
+| summary_aoi.csv | mean and SD over people per AOI |
+| **key_measures_summary.csv** | the measures in `config.KEY_MEASURES` |
+
+Scrolling measures (each section is on screen for a different time):
+- `visible_ms`: how long the AOI was on screen.
+- `time_to_first_fix_after_visible_ms`: time from the AOI coming on screen to the first fixation on it.
+- `dwell_share_of_visible`: fixation time on the AOI divided by its on-screen time.
 
 `plots/`
-- `raw/`: raw gaze over the stimulus plus x/y over time with fixations shaded (y axis inverted)
-- `scanpaths/`: numbered fixations, circle size = duration, AOIs drawn
-- `heatmaps/`: duration-weighted heatmap per stimulus over all participants
-- `heatmaps/condition_scarcity.png` and `condition_neutral.png`: all products together (same layout)
-- **`key_measures.png`**: the main results figure
-- `measures_by_condition.png`, `aoi_dwell_share.png`, `aoi_time_to_first_fix.png`
+- `raw/`: raw gaze on the whole page plus x, y and scroll position over time
+- `scanpaths/`: numbered fixations on the page, one per person
+- `heatmaps/product_page.png`: duration-weighted heatmap of all people
+- `aoi_dwell_share_of_visible.png`, `aoi_time_to_first_fix_after_visible.png`, `aoi_fixated.png`, `aoi_dwell_share.png`
+- `key_measures.png`
 
-### Key measures (set in `config.KEY_MEASURES`)
-| measure | why |
+With 5 people, report the results descriptively (mean, SD, per-person dots).
+
+## Files
+
+| file | what it does |
 |---|---|
-| time to first fixation on price | does the badge delay the price check? |
-| share of fixation time on price | how much attention the price gets overall |
-| visits to price | re-checking the price = careful comparison |
-| badge fixated, dwell time on badge | is the scarcity message read more than the neutral one? |
-| decision time | does scarcity rush the decision? |
-| would buy | purchase intention (behavioural, not eye tracking) |
-
-With 4 participants, treat the tests as descriptive. The Wilcoxon test cannot go below p = 0.125 with n = 4.
+| `make_page.py` | builds the product page and `aois.json` |
+| `record_session.py` | asks for the name, calibrates, runs the scrolling page, records, and exports |
+| `tobii_gaze.py` | reads gaze from the Tobii Eye Tracker 5 (Stream Engine), or the mouse for testing |
+| `run_analysis.py`, `eyetracking.py` | the analysis |
+| `make_test_data.py` | fake data for testing |
+| `old_scarcity_study/` | the earlier 8-product scarcity design (not used) |
 
 ## Data rules
-Do not put `data/` in the submission zip, and delete all recordings by 11 January 2027.
+`data/`, `export/`, `results/` and `plots/` contain names or data derived from the recordings. They are in `.gitignore`. Never upload them or put them in the submission zip. Delete all recordings by 11 January 2027.
