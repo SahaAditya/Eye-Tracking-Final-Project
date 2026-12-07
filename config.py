@@ -20,9 +20,9 @@ TIME_COL = "timestamp"
 X_COL = "x"                 # gaze on the SCREEN in pixels
 Y_COL = "y"
 VALID_COL = "valid"
-# Scroll position of the page (px) at each sample. Gaze is mapped to page
-# coordinates as page_y = y + scroll. Set to None for pages that do not scroll.
-SCROLL_COL = "scroll_y"
+# Scroll position of the page (px) at each sample. The product page fits on one
+# screen and does not scroll, so this is None.
+SCROLL_COL = None
 
 # Time unit of TIME_COL: "s", "ms", "us", or "auto" (guessed from the sampling interval)
 TIME_UNIT = "auto"
@@ -73,11 +73,8 @@ MAX_GAP_MS = 75
 AOI_MARGIN_DEG = 0.5
 
 # ---------------------------------------------------------------- recording (record_session.py)
-# The page scrolls by itself: HOLD_TOP_S at the top, then SCROLL_SPEED_PX_S down
-# to the end, then HOLD_BOTTOM_S at the bottom. Same for everyone.
-SCROLL_SPEED_PX_S = 180
-HOLD_TOP_S = 4.0
-HOLD_BOTTOM_S = 3.0
+# The product page fits on one screen and is shown for VIEW_S seconds. Same for everyone.
+VIEW_S = 15.0
 # Tobii calibration tool and how it is started: -G = guest calibration (one fresh
 # calibration per person, your own Tobii profile is not changed), -C = recalibrate
 # the current profile, -N = new profile.
@@ -93,15 +90,13 @@ EXCLUDE_CONDITIONS = ["practice"]
 
 # The measures that answer the research question:
 # (AOI or None for a trial-level measure, column name, label)
-# On a scrolling page every section is on screen for a different time, so the
-# "..._after_visible" and "..._of_visible" measures correct for that.
 KEY_MEASURES = [
-    ("storage_prices", "time_to_first_fix_after_visible_ms", "Prices: time to first fixation after visible (ms)"),
-    ("storage_prices", "dwell_share_of_visible", "Prices: share of their on-screen time looked at"),
-    ("offers", "dwell_share_of_visible", "Partner offers: share of on-screen time looked at"),
-    ("hero_image", "dwell_share_of_visible", "Hero image: share of on-screen time looked at"),
-    ("faq", "dwell_share_of_visible", "FAQ: share of on-screen time looked at"),
-    ("footnotes", "fixated", "Small print fixated (share of people)"),
+    ("scarcity_label", "fixated", "Scarcity label fixated (share of people)"),
+    ("scarcity_label", "time_to_first_fix_ms", "Scarcity label: time to first fixation (ms)"),
+    ("scarcity_label", "dwell_share", "Scarcity label: share of fixation time"),
+    ("add_to_cart", "dwell_share", "Add to Cart: share of fixation time"),
+    ("price", "dwell_share", "Price: share of fixation time"),
+    ("gallery", "dwell_share", "Product images: share of fixation time"),
 ]
 
 # ---------------------------------------------------------------- plots

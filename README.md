@@ -1,15 +1,25 @@
 # Eye-tracking final project
 
-Five people each view one long, detailed phone product page while it scrolls from
-top to bottom at a fixed speed. A Tobii Eye Tracker 5 records where they look.
+Five people each view three product pages, 15 s each, in a random order. Each
+page fits on one screen and does not scroll. A Tobii Eye Tracker 5 records where
+they look.
 
-**Research question:** How do people spread their attention over a long, detailed
-product page? Which parts get looked at (prices, offers, product image, FAQ, small
-print) and how quickly after they come on screen?
+**Research question:** Does a scarcity label placed directly above the Add to
+Cart button draw attention, how quickly, and does that change with how the label
+is worded? How does attention spread over the rest of the product page?
 
-- Stimulus: `stimuli/product_page.png`. It is an original, fictional "Sample Store" page laid out like a typical online phone shop: partner offers, title, product image and highlights, colour, storage and prices, trade-in, payment, protection plan, delivery, Add to Bag, model comparison, FAQ, small print and footer.
-- Everyone sees the same page. It stays at the top for 4 s, scrolls down at 180 px/s, then stays at the bottom for 3 s (about 43 s in total).
-- AOIs: one per page section (16), stored in `aois.json`.
+- Stimuli: `stimuli/product_page_1.png` to `_3.png`, each exactly one screen (2256 x 1504). Original, fictional "Sample Store" pages with the same standard layout: image gallery on the left; title and rating, price, colour, storage, the scarcity label, Add to Cart and delivery info on the right.
+
+  | page | product | price | scarcity label |
+  |---|---|---|---|
+  | 1 | Aurora Duo (dual-screen phone) | €1,999 | Only 2 left in stock – hurry up! |
+  | 2 | Aurora Pro (phone) | €1,299 | Hurry! Just 3 items left |
+  | 3 | Aurora Tab (tablet) | €799 | Almost sold out: last one in stock! |
+
+  Products, values and label texts are set in `PRODUCTS` in `make_page.py`.
+- Each person sees all three pages in a random order. Each page is shown for `VIEW_S` = 15 s, after a 1 s fixation cross.
+- AOIs (9 per page): nav, gallery, title_rating, price, colour, storage, add_to_cart, scarcity_label, delivery. Stored in `aois.json`. The label and the button sit close together, so their AOIs overlap after the margin; a fixation in the overlap counts as add_to_cart.
+- In the analysis each page is its own condition (`product_page_1` etc.), so the results compare the three label wordings.
 
 ## Install
 
@@ -20,14 +30,14 @@ print) and how quickly after they come on screen?
 Tobii Experience must be installed and the Eye Tracker 5 plugged in. The recorder reads
 the gaze through Tobii's own Stream Engine library, so Hengam is not needed.
 
-## 1. Settings and page
+## 1. Settings and pages
 
 Edit `config.py`:
 - `SCREEN_W_PX` and `SCREEN_H_PX`: the resolution of the screen with the tracker (currently 2256 x 1504). `SCREEN_W_CM`: measure the visible width with a ruler. `VIEW_DISTANCE_CM`: about 60.
-- `SCROLL_SPEED_PX_S`, `HOLD_TOP_S`, `HOLD_BOTTOM_S`: the scrolling.
+- `VIEW_S`: how long each page is shown (15 s).
 - `TOBII_CALIBRATE_ARGS`: `-G` runs a fresh guest calibration for each person.
 
-Then build the page and its AOIs. Run this again whenever you change the resolution:
+Then build the pages and their AOIs. Run this again whenever you change the resolution:
 
     python make_page.py
 
@@ -45,17 +55,17 @@ For each person:
 1. **Name.** Type the name of the person being tracked, then age, gender and glasses (Enter skips).
 2. **Calibrate.** Press SPACE and the Tobii calibration opens. Follow the dots. S skips it.
 3. **Accuracy check.** Look at 5 dots. The screen shows the accuracy in degrees and a live red gaze dot. SPACE continues, C calibrates again, V checks again. Aim for an accuracy below `IDT_DISPERSION_DEG` (1.5°).
-4. **Page.** Press SPACE. A fixation cross appears for 1 s, then the page scrolls by itself. ESC stops the run without saving.
+4. **Pages.** Press SPACE. The three pages follow in a random order, each after a 1 s fixation cross, 15 s each (about 48 s in total). ESC stops the run without saving.
 5. **Saved.** Press **N** for the next person, **E** to export everything to one CSV and quit, or Q to quit without exporting.
 
 Files written:
 
 | file | content |
 |---|---|
-| `data/P01.csv` ... | gaze: `timestamp` (Unix ms), `x`, `y` (screen px), `valid`, `scroll_y` |
-| `data/trials_P01.csv` | when the page was on screen, scroll speed, page height |
+| `data/P01.csv` ... | gaze: `timestamp` (Unix ms), `x`, `y` (screen px), `valid` |
+| `data/trials_P01.csv` | which page was on screen when (one row per page, in the order shown) |
 | `data/participants.csv` | id, name, age, gender, glasses, date, accuracy, precision, % valid, sampling rate |
-| `export/eye_tracking_export_<date>.csv` | everyone in one file, plus `page_x`, `page_y` (gaze on the page) and the AOI looked at |
+| `export/eye_tracking_export_<date>.csv` | everyone in one file, plus the page on screen and the AOI looked at |
 
 You can quit and restart between people. IDs continue from the last one in `data/`.
 
@@ -65,9 +75,6 @@ Tips: sit about 60 cm away and keep the head still. Turn off the Tobii gaze over
 
     python run_analysis.py            # everyone
     python run_analysis.py P01        # one person (check after the first recording)
-
-Because the page scrolls, gaze on the screen is mapped to the page: `page_y = y + scroll_y`.
-Fixations (I-DT) are detected in page coordinates, so a fixation on text that moves up the screen stays one fixation.
 
 ### Outputs
 
@@ -80,20 +87,15 @@ Fixations (I-DT) are detected in page coordinates, so a fixation on text that mo
 | data_quality.csv | valid, off-screen and usable share; excluded yes/no |
 | fixations.csv | every fixation: time, duration, page x/y, AOI |
 | trial_measures.csv | number of fixations, fixation rate, mean fixation duration, saccade amplitude, scanpath length |
-| aoi_measures.csv | per person and AOI: fixated, fixations, visits, dwell time and share, time to first fixation, plus the scrolling measures below |
+| aoi_measures.csv | per person and AOI: fixated, fixations, visits, dwell time and share, time to first fixation |
 | summary_aoi.csv | mean and SD over people per AOI |
 | **key_measures_summary.csv** | the measures in `config.KEY_MEASURES` |
 
-Scrolling measures (each section is on screen for a different time):
-- `visible_ms`: how long the AOI was on screen.
-- `time_to_first_fix_after_visible_ms`: time from the AOI coming on screen to the first fixation on it.
-- `dwell_share_of_visible`: fixation time on the AOI divided by its on-screen time.
-
 `plots/`
-- `raw/`: raw gaze on the whole page plus x, y and scroll position over time
+- `raw/`: raw gaze on the page plus x and y over time
 - `scanpaths/`: numbered fixations on the page, one per person
-- `heatmaps/product_page.png`: duration-weighted heatmap of all people
-- `aoi_dwell_share_of_visible.png`, `aoi_time_to_first_fix_after_visible.png`, `aoi_fixated.png`, `aoi_dwell_share.png`
+- `heatmaps/`: duration-weighted heatmap of all people, one per page
+- `aoi_time_to_first_fix.png`, `aoi_fixated.png`, `aoi_dwell_share.png`
 - `key_measures.png`
 
 With 5 people, report the results descriptively (mean, SD, per-person dots).
@@ -102,8 +104,8 @@ With 5 people, report the results descriptively (mean, SD, per-person dots).
 
 | file | what it does |
 |---|---|
-| `make_page.py` | builds the product page and `aois.json` |
-| `record_session.py` | asks for the name, calibrates, runs the scrolling page, records, and exports |
+| `make_page.py` | builds the three product pages and `aois.json` |
+| `record_session.py` | asks for the name, calibrates, shows the pages, records, and exports |
 | `tobii_gaze.py` | reads gaze from the Tobii Eye Tracker 5 (Stream Engine), or the mouse for testing |
 | `run_analysis.py`, `eyetracking.py` | the analysis |
 | `make_test_data.py` | fake data for testing |
