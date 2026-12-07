@@ -8,17 +8,18 @@ For every person:
     1. Type the name of the person being tracked (plus optional age, gender, glasses).
     2. Calibrate: the Tobii calibration opens; the person follows the dots.
     3. Accuracy check: 5 dots. Shows the accuracy in degrees. C = calibrate again.
-    4. The product page (stimuli/product_page.png) scrolls from top to bottom
-       by itself while the gaze is recorded.
+    4. The three product pages (stimuli/product_page_1..3.png, one screen each, no
+       scrolling) are shown in a random order, each for VIEW_S seconds after a
+       1 s fixation cross, while the gaze is recorded.
     5. Saved. Then: N = next person, E = export everything to one CSV and quit.
 
 Files written:
-    data/P01.csv            gaze: timestamp (ms), x, y (screen px), valid, scroll_y
-    data/trials_P01.csv     when the page was on screen
+    data/P01.csv            gaze: timestamp (ms), x, y (screen px), valid
+    data/trials_P01.csv     which page was on screen when (one row per page)
     data/participants.csv   id, name, age, gender, glasses, accuracy
     export/eye_tracking_export_<date>.csv   all people in one file (on E)
 
-Run make_page.py first. ESC during the scrolling stops that run without saving.
+Run make_page.py first. ESC while a page is shown stops that run without saving.
 """
 import argparse
 import ctypes
@@ -26,6 +27,7 @@ import glob
 import json
 import math
 import os
+import random
 import subprocess
 import sys
 import time
@@ -38,7 +40,7 @@ import config as C
 import tobii_gaze as tg
 from tobii_gaze import now_ms
 
-PAGE_FILE = os.path.join(C.STIMULI_DIR, "product_page.png")
+PAGE_FILES = sorted(glob.glob(os.path.join(C.STIMULI_DIR, "product_page_*.png")))
 VALIDATION_POINTS = [(0.5, 0.5), (0.15, 0.15), (0.85, 0.15), (0.15, 0.85), (0.85, 0.85)]
 BG = (128, 128, 128)
 WHITE = (255, 255, 255)
@@ -53,7 +55,7 @@ if SELFTEST:
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     C.DATA_DIR = "selftest/data"
     EXPORT_DIR = "selftest/export"
-    C.SCROLL_SPEED_PX_S, C.HOLD_TOP_S, C.HOLD_BOTTOM_S, C.VALIDATION_POINT_S = 4000, 0.5, 0.5, 0.6
+    C.VIEW_S, C.VALIDATION_POINT_S = 2.0, 0.6
 else:
     EXPORT_DIR = "export"
 
@@ -278,79 +280,76 @@ def show_validation(v):
         pygame.time.wait(15)
 
 
-def run_page(page):
-    """Fixation cross, then the page scrolls top to bottom. Returns (samples, frames, onset, offset)
-    or None if stopped with ESC."""
-    max_scroll = page.get_height() - H
-    draw_lines([("The page will scroll by itself.", "big"),
-                ("Imagine you are thinking about buying this phone.", "mid"),
-                ("Look at the page as you normally would.", "mid"),
+def run_pages(pages):
+    """All pages in a random order: fixation cross 1 s, then the page for VIEW_S seconds.
+    Returns (samples, trials) or None if stopped with ESC.
+    trials = [(file name, onset ms, offset ms, frames shown)]."""
+    draw_lines([("Three product pages will be shown, one after another.", "big"),
+                ("Imagine you are thinking about buying each product.", "mid"),
+                ("Look at each page as you normally would.", "mid"),
                 ("", "small"), ("Press SPACE to start", "small")])
     pygame.display.flip()
     wait_key([pygame.K_SPACE])
 
+    order = list(pages)
+    random.shuffle(order)
     if hasattr(gaze, "sync_clock"):
         gaze.sync_clock()
     gaze.start_recording()
-    screen.fill(BG)
-    pygame.draw.line(screen, WHITE, (W // 2 - 25, H // 2), (W // 2 + 25, H // 2), 4)
-    pygame.draw.line(screen, WHITE, (W // 2, H // 2 - 25), (W // 2, H // 2 + 25), 4)
-    pygame.display.flip()
-    t_cross = time.time()
-    while time.time() - t_cross < 1.0:
-        gaze.poll()
-        pygame.event.pump()
-        pygame.time.wait(5)
-
-    frames = []                       # (time the frame was shown, scroll_y)
-    scroll_s = max_scroll / C.SCROLL_SPEED_PX_S
-    total_s = C.HOLD_TOP_S + scroll_s + C.HOLD_BOTTOM_S
+    trials = []
     clock = pygame.time.Clock()
-    t0 = None
-    while True:
-        t = 0.0 if t0 is None else (now_ms() - t0) / 1000.0
-        if t > total_s:
-            break
-        scroll = int(round(min(max(0.0, (t - C.HOLD_TOP_S) * C.SCROLL_SPEED_PX_S), max_scroll)))
-        screen.blit(page, (0, 0), area=pygame.Rect(0, scroll, W, H))
+    for fname, page in order:
+        screen.fill(BG)
+        pygame.draw.line(screen, WHITE, (W // 2 - 25, H // 2), (W // 2 + 25, H // 2), 4)
+        pygame.draw.line(screen, WHITE, (W // 2, H // 2 - 25), (W // 2, H // 2 + 25), 4)
         pygame.display.flip()
-        shown = now_ms()
-        if t0 is None:
-            t0 = shown               # page onset = first frame on screen
-        frames.append((shown, scroll))
-        gaze.poll()
-        for e in pygame.event.get():
-            check_quit(e)
-            if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
-                gaze.stop_recording()
-                return None
-        clock.tick(240)
-    offset = now_ms()
+        t_cross = time.time()
+        while time.time() - t_cross < 1.0:
+            gaze.poll()
+            pygame.event.pump()
+            pygame.time.wait(5)
+
+        frames = 0
+        t0 = None
+        while True:
+            t = 0.0 if t0 is None else (now_ms() - t0) / 1000.0
+            if t > C.VIEW_S:
+                break
+            screen.blit(page, (0, 0))
+            pygame.display.flip()
+            shown = now_ms()
+            if t0 is None:
+                t0 = shown               # page onset = first frame on screen
+            frames += 1
+            gaze.poll()
+            for e in pygame.event.get():
+                check_quit(e)
+                if e.type == pygame.KEYDOWN and e.key == pygame.K_ESCAPE:
+                    gaze.stop_recording()
+                    return None
+            clock.tick(240)
+        trials.append((fname, t0, now_ms(), frames))
     samples = gaze.stop_recording()
-    return samples, frames, t0, offset
+    return samples, trials
 
 
-def save_recording(pid, info, samples, frames, onset, offset, page_h, validation):
+def save_recording(pid, info, samples, trials, validation):
     os.makedirs(C.DATA_DIR, exist_ok=True)
     s = pd.DataFrame(samples, columns=["timestamp", "x", "y", "valid"])
     s["x"] = (s["x"] * W).round(1)
     s["y"] = (s["y"] * H).round(1)
-    ft = np.array([f[0] for f in frames])
-    fs = np.array([f[1] for f in frames])
-    idx = np.searchsorted(ft, s["timestamp"].to_numpy(), side="right") - 1
-    s["scroll_y"] = np.where(idx >= 0, fs[np.clip(idx, 0, len(fs) - 1)], 0)
     s["timestamp"] = s["timestamp"].round(2)
     s.to_csv(os.path.join(C.DATA_DIR, f"{pid}.csv"), index=False)
 
-    pd.DataFrame([{"participant": pid, "trial": 1, "stimulus": os.path.basename(PAGE_FILE),
-                   "condition": "all", "start_ms": round(onset, 2), "end_ms": round(offset, 2),
-                   "scroll_speed_px_s": C.SCROLL_SPEED_PX_S, "page_height_px": page_h,
-                   "frames": len(frames)}]).to_csv(
-        os.path.join(C.DATA_DIR, f"trials_{pid}.csv"), index=False)
+    pd.DataFrame([{"participant": pid, "trial": k + 1, "stimulus": fname,
+                   "condition": os.path.splitext(fname)[0],
+                   "start_ms": round(on, 2), "end_ms": round(off, 2),
+                   "view_s": C.VIEW_S, "frames": n} for k, (fname, on, off, n) in enumerate(trials)]
+                 ).to_csv(os.path.join(C.DATA_DIR, f"trials_{pid}.csv"), index=False)
 
-    in_trial = s[(s["timestamp"] >= onset) & (s["timestamp"] <= offset)]
+    in_trial = pd.concat([s[(s["timestamp"] >= on) & (s["timestamp"] <= off)] for _, on, off, _ in trials])
     valid_share = float(in_trial["valid"].mean()) if len(in_trial) else 0.0
-    dur = (offset - onset) / 1000
+    dur = sum(off - on for _, on, off, _ in trials) / 1000
     row = {"id": pid, **info, "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
            "tracker": gaze.name, "accuracy_deg": validation.get("accuracy_deg", np.nan),
            "precision_deg": validation.get("precision_deg", np.nan),
@@ -363,16 +362,16 @@ def save_recording(pid, info, samples, frames, onset, offset, page_h, validation
 
 
 def export_all():
-    """All recordings in one CSV, with name and page coordinates and the AOI under the gaze."""
+    """All recordings in one CSV, with name and the AOI under the gaze."""
     os.makedirs(EXPORT_DIR, exist_ok=True)
     ppath = os.path.join(C.DATA_DIR, "participants.csv")
     if not os.path.exists(ppath):
         return None
     people = pd.read_csv(ppath).drop_duplicates("id", keep="last").set_index("id")
-    aois = []
+    aois = {}
     if os.path.exists(C.AOI_FILE):
         with open(C.AOI_FILE) as f:
-            aois = json.load(f).get(os.path.basename(PAGE_FILE), [])
+            aois = json.load(f)
     parts = []
     for pid in people.index:
         rec_path = os.path.join(C.DATA_DIR, f"{pid}.csv")
@@ -380,19 +379,29 @@ def export_all():
         if not os.path.exists(rec_path):
             continue
         r = pd.read_csv(rec_path)
-        onset = pd.read_csv(tr_path)["start_ms"].iloc[0] if os.path.exists(tr_path) else r["timestamp"].iloc[0]
+        trials = pd.read_csv(tr_path) if os.path.exists(tr_path) else pd.DataFrame()
         r.insert(0, "name", people.loc[pid, "name"])
         r.insert(0, "participant", pid)
-        r.insert(3, "time_from_page_onset_ms", (r["timestamp"] - onset).round(2))
-        r["page_x"] = r["x"]
-        r["page_y"] = r["y"] + r["scroll_y"]
-        hit = np.array(["none"] * len(r), dtype=object)
-        for a in reversed(aois):
-            inside = (r["valid"].astype(bool) & r["page_x"].between(a["x"], a["x"] + a["w"]) &
-                      r["page_y"].between(a["y"], a["y"] + a["h"]))
-            hit[inside.to_numpy()] = a["name"]
-        hit[~r["valid"].astype(bool).to_numpy()] = ""
-        hit[(r["time_from_page_onset_ms"] < 0).to_numpy()] = "fixation_cross"
+        stim = np.array([""] * len(r), dtype=object)
+        trial_no = np.zeros(len(r), dtype=int)
+        t_onset = np.full(len(r), np.nan)
+        hit = np.array(["fixation_cross"] * len(r), dtype=object)    # between pages
+        valid = r["valid"].astype(bool)
+        for _, tr in trials.iterrows():
+            on_page = r["timestamp"].between(tr["start_ms"], tr["end_ms"]).to_numpy()
+            stim[on_page] = tr["stimulus"]
+            trial_no[on_page] = tr["trial"]
+            t_onset[on_page] = (r["timestamp"].to_numpy() - tr["start_ms"])[on_page]
+            h = np.array(["none"] * len(r), dtype=object)
+            for a in reversed(aois.get(tr["stimulus"], [])):   # first AOI in the list wins overlaps
+                inside = (valid & r["x"].between(a["x"], a["x"] + a["w"]) &
+                          r["y"].between(a["y"], a["y"] + a["h"]))
+                h[inside.to_numpy()] = a["name"]
+            hit[on_page] = h[on_page]
+        hit[~valid.to_numpy()] = ""
+        r.insert(2, "trial", trial_no)
+        r.insert(3, "stimulus", stim)
+        r.insert(5, "time_from_page_onset_ms", np.round(t_onset, 2))
         r["aoi"] = hit
         parts.append(r)
     if not parts:
@@ -427,22 +436,22 @@ def person():
             break
 
     while True:
-        res = run_page(page)
+        res = run_pages(pages)
         if res is not None:
             break
-        draw_lines([("Stopped. Nothing saved.", "big"), ("R = run the page again    Q = cancel this person", "small")])
+        draw_lines([("Stopped. Nothing saved.", "big"), ("R = run the pages again    Q = cancel this person", "small")])
         pygame.display.flip()
         if wait_key([pygame.K_r, pygame.K_q]) == pygame.K_q:
             return None
     pid = next_participant_id()
-    samples, frames, onset, offset = res
-    return save_recording(pid, info, samples, frames, onset, offset, page.get_height(), v)
+    samples, trials = res
+    return save_recording(pid, info, samples, trials, v)
 
 
 def main():
-    global screen, F, gaze, page
-    if not os.path.exists(PAGE_FILE):
-        sys.exit("stimuli/product_page.png not found. Run:  python make_page.py")
+    global screen, F, gaze, pages
+    if not PAGE_FILES:
+        sys.exit("stimuli/product_page_*.png not found. Run:  python make_page.py")
 
     pygame.init()
     if args.mouse:
@@ -463,9 +472,13 @@ def main():
     if (sw, sh) != (W, H):
         print(f"WARNING: screen is {sw}x{sh}, config.py says {W}x{H}. Fix config.py and run make_page.py again.")
     F = fonts()
-    page = pygame.image.load(PAGE_FILE).convert()
-    if page.get_width() != W:
-        sys.exit(f"Page is {page.get_width()} px wide but the screen is {W}. Run make_page.py again.")
+    pages = []
+    for path in PAGE_FILES:
+        page = pygame.image.load(path).convert()
+        if page.get_size() != (W, H):
+            sys.exit(f"{path} is {page.get_width()} x {page.get_height()} px but the screen is {W} x {H}. "
+                     f"Run make_page.py again.")
+        pages.append((os.path.basename(path), page))
 
     if SELFTEST:
         _selftest_keys.extend([pygame.K_n, pygame.K_e])
