@@ -1,0 +1,6 @@
+id,name,age,gender,glasses,date,tracker,accuracy_deg,precision_deg,valid_share,sampling_rate_hz
+P01,Kirupa,23,m,none,2026-12-08 14:00,Tobii,0.58,0.04,0.993,33.1
+P02,sohanur rahaman,27,male,,2026-12-08 14:04,Tobii,0.36,0.04,0.98,33.1
+P03,Jahidul Islam,28,Male,none,2026-12-08 14:10,Tobii,0.58,0.03,0.997,33.1
+P04,Ayyub Mammadov,25,male,none,2026-12-08 14:15,Tobii,0.98,0.05,1.0,33.1
+P05,Orion,24,Male,Glasses,2026-12-08 14:18,Tobii,1.48,0.02,0.93,33.1
