@@ -165,7 +165,7 @@ def px_per_degree():
 # Steps
 # =====================================================================
 def next_participant_id():
-    used = {os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(C.DATA_DIR, "P*.csv"))}
+    used = {os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(C.DATA_DIR, "P[0-9]*.csv"))}
     k = 1
     while f"P{k:02d}" in used:
         k += 1
@@ -491,7 +491,7 @@ def main():
                           f"Accuracy: {row['accuracy_deg']}°", "mid")]
             else:
                 lines = [("Nothing saved for this person.", "big")]
-            done = len(glob.glob(os.path.join(C.DATA_DIR, "P*.csv")))
+            done = len(glob.glob(os.path.join(C.DATA_DIR, "P[0-9]*.csv")))
             lines += [(f"People recorded so far: {done}", "mid"), ("", "small"),
                       ("N = next person      E = export all to CSV and quit      Q = quit without export", "small")]
             draw_lines(lines)
