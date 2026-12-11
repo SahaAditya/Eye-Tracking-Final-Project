@@ -1,0 +1,6 @@
+,n_fixations,n_fixations,fixation_rate_per_s,fixation_rate_per_s,mean_fix_duration_ms,mean_fix_duration_ms,total_fix_time_ms,total_fix_time_ms,mean_saccade_amplitude_deg,mean_saccade_amplitude_deg,scanpath_length_deg,scanpath_length_deg
+,mean,std,mean,std,mean,std,mean,std,mean,std,mean,std
+condition,,,,,,,,,,,,
+product_page_1,39.4,5.18,2.63,0.34,325.07,75.78,12549.02,1746.69,3.2,0.93,123.96,41.91
+product_page_2,32.4,4.72,2.16,0.32,380.26,87.47,12192.34,2473.86,3.32,1.36,102.76,38.03
+product_page_3,38.4,7.96,2.56,0.53,342.71,91.66,12614.39,1045.49,2.95,0.31,112.0,33.62

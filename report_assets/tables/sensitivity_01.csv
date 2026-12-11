@@ -1,0 +1,6 @@
+,scarcity_label_fixated,scarcity_label_fixated,scarcity_label_time_to_first_fix_ms,scarcity_label_time_to_first_fix_ms,scarcity_label_dwell_share,scarcity_label_dwell_share,add_to_cart_dwell_share,add_to_cart_dwell_share,price_dwell_share,price_dwell_share,gallery_dwell_share,gallery_dwell_share
+,mean,std,mean,std,mean,std,mean,std,mean,std,mean,std
+condition,,,,,,,,,,,,
+product_page_1,1.0,0.0,6006.99,4228.98,0.09,0.11,0.1,0.08,0.06,0.05,0.13,0.08
+product_page_2,0.8,0.45,5436.93,4666.98,0.07,0.05,0.08,0.09,0.07,0.1,0.12,0.09
+product_page_3,1.0,0.0,3760.9,3632.63,0.13,0.09,0.1,0.09,0.05,0.05,0.07,0.05
